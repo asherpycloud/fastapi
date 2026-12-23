@@ -1,10 +1,31 @@
-# FastAPI Hello World
+# FastAPI pgvector Search
 
-A minimal FastAPI application that responds with a greeting and can be run in Docker.
+A FastAPI application with a webpage for searching the PostgreSQL `items` table using pgvector's L2 (Euclidean) distance.
 
 ## Prerequisites
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or another Docker installation) installed and running.
+- A PostgreSQL database with the [pgvector](https://github.com/pgvector/pgvector) extension installed and enabled.
+- An `items` table with `id`, `content`, and a three-dimensional `embedding` column:
+
+  ```sql
+  CREATE EXTENSION IF NOT EXISTS vector;
+
+  CREATE TABLE items (
+      id bigserial PRIMARY KEY,
+      content text,
+      embedding vector(3)
+  );
+  ```
+
+  For a quick test, add the sample rows:
+
+  ```sql
+  INSERT INTO items (content, embedding) VALUES
+      ('Apple', '[1, 2, 3]'),
+      ('Banana', '[4, 5, 6]'),
+      ('Cherry', '[1, 2, 4]');
+  ```
 
 ## Build and run the application with Docker
 
@@ -12,81 +33,50 @@ The process has four steps:
 
 ```mermaid
 flowchart TD
-    A["1. Create Dockerfile<br/>Choose base image and define app setup"] --> B["2. Build image<br/>docker build -t fastapi-hello ."]
-    B --> C["3. Run container<br/>docker run --rm -p 8000:8000 fastapi-hello"]
-    C --> D["4. Access API<br/>http://localhost:8000"]
-    D --> E["Optional: API docs<br/>http://localhost:8000/docs"]
+    A["1. Configure Dockerfile and DATABASE_URL"] --> B["2. Build image<br/>docker build -t fastapi-hello ."]
+    B --> C["3. Run container with database URL"]
+    C --> D["4. Open search page<br/>http://localhost:8000"]
+    D --> E["Enter X, Y, Z query vector"]
+    E --> F["FastAPI queries items by L2 distance"]
+    F --> G["Show nearest items"]
 ```
 
-### 1. Create and configure the Dockerfile
+### 1. Configure the Dockerfile and database connection
 
-Create a file named `Dockerfile` in the project directory. Choose a base image that includes the runtime you need. This app uses `python:3.12-slim`, a small Python base image. The remaining instructions customize the image by installing the app's dependencies, copying in the application, and setting the command Docker runs when the container starts:
-
-```dockerfile
-FROM python:3.12-slim
-
-WORKDIR /app
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY main.py .
-
-EXPOSE 8000
-
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
-
-Make sure `main.py` and `requirements.txt` are in the same project directory. Start Docker Desktop and wait for it to finish starting.
+The project already contains a `Dockerfile` based on `python:3.12-slim`. It installs FastAPI, Uvicorn, and the PostgreSQL driver. The database connection is supplied at container startup through `DATABASE_URL`; do not put database passwords in the Dockerfile or commit them to source control.
 
 ### 2. Build the Docker image
 
-Open a terminal and change to the project directory. Replace the example path with the location where you saved this project:
+Start Docker Desktop and wait for it to finish starting. Then open a terminal and change to the project directory:
 
 ```bash
 cd /path/to/fastapi
 ```
 
-Build the image:
+Replace `/path/to/fastapi` with the location where you saved this project. Build the image:
 
 ```bash
 docker build -t fastapi-hello .
 ```
 
-The `-t fastapi-hello` option gives the image a name. The final `.` tells Docker to use the current directory as the build context. You can find the built image in Docker Desktop under **Images**, or list it with:
-
-```bash
-docker images
-```
-
 ### 3. Run the container
 
-Start the application from the built image and publish port `8000` from the container on your computer:
+Pass the PostgreSQL connection URL when starting the container. Replace the example values with your database's username, password, host, port, and database name:
 
 ```bash
-docker run --rm -p 8000:8000 fastapi-hello
+docker run --rm -p 8000:8000 \
+  -e DATABASE_URL='postgresql://USER:PASSWORD@HOST:5432/DBNAME' \
+  fastapi-hello
 ```
 
-Keep the terminal open while it runs. The `--rm` option removes the stopped container when you stop it.
+If PostgreSQL is running directly on your Mac, use `host.docker.internal` for `HOST` instead of `localhost`. Keep the terminal open while the app runs.
 
 ### 4. Access the API
 
-Open [http://localhost:8000](http://localhost:8000) in a browser. The API responds:
-
-```json
-{"message":"Hello, World!"}
-```
-
-You can also try the endpoint from another terminal:
-
-```bash
-curl http://localhost:8000
-```
-
-Open [http://localhost:8000/docs](http://localhost:8000/docs) for the interactive API documentation. To stop the app, go back to the terminal running the container and press **Ctrl+C**.
+Open [http://localhost:8000](http://localhost:8000) and enter three numeric coordinates for the query vector. The app searches `items.embedding` with pgvector's `<->` operator (L2 distance) and shows the 10 nearest rows. With the sample rows above, searching for `(1, 2, 3)` returns Apple first with distance `0`. To stop the app, return to the terminal running the container and press **Ctrl+C**.
 
 ## Project files
 
-- `main.py` defines the FastAPI application and its `/` endpoint.
-- `requirements.txt` lists FastAPI and Uvicorn, the ASGI server.
-- `Dockerfile` installs the requirements and starts the app with Uvicorn on port `8000`.
+- `main.py` serves the search form and queries the `items` table.
+- `requirements.txt` lists FastAPI, Uvicorn, and psycopg.
+- `Dockerfile` builds and starts the application on port `8000`.
